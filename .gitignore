@@ -1,0 +1,11 @@
+# runtime / local config
+config.yaml
+deckd.pid
+deckd.log
+# python
+__pycache__/
+*.pyc
+.venv/
+# build artifacts
+deckd-windows-kit.zip
+windows-kit/python/

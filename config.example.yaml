@@ -1,0 +1,40 @@
+# deckd configuration
+port: /dev/ttyUSB0
+baud: 250000
+obs:
+  host: 127.0.0.1
+  port: 4455
+  password: ""  # isi password WebSocket OBS Anda; jangan commit ke Git
+apps:
+- name: OpenCode
+  command: /home/nandaffa/.local/bin/with-omniroute /home/nandaffa/.local/opt/opencode-desktop/OpenCode.AppImage
+  theme_icon: ai.opencode
+  icon: icons/opencode.png
+- name: LocalSend
+  command: /home/nandaffa/.local/opt/localsend_app/localsend_app
+  theme_icon: localsend_app
+  icon: icons/localsend.png
+- name: Ministry of Truth
+  command: /home/nandaffa/.local/bin/ministry-of-truth --bar
+  theme_icon: liquid-glass-eye-symbolic
+  icon: icons/ministry-of-truth.png
+- name: OpenWhispr
+  command: /home/nandaffa/.local/opt/OpenWhispr/open-whispr
+  theme_icon: open-whispr
+  icon: icons/openwhispr.png
+- name: Calculator
+  command: gnome-calculator
+  theme_icon: org.gnome.Calculator
+  icon: icons/calculator.png
+- name: Record
+  action: obs.record.toggle
+  icon: icons/placeholder-record.png
+- name: Pause
+  action: obs.record.pause-toggle
+  icon: icons/placeholder-pause.png
+- name: Next scene
+  action: obs.scene.next
+  icon: icons/placeholder-next-scene.png
+- name: Previous scene
+  action: obs.scene.previous
+  icon: icons/placeholder-previous-scene.png
