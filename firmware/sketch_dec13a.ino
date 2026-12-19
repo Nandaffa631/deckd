@@ -254,6 +254,22 @@ void drawPill(int16_t x, const char* text, bool primary) {
   }
 }
 
+void drawPillPressed(int16_t x, const char* text) {
+  const int16_t y = tft.height() - 42;
+  const int16_t w = 88;
+  const int16_t h = 32;
+  // Pressed state: filled accent like a "pill" highlight.
+  tft.fillRoundRect(x, y, w, h, 9, C_ACCENT);
+  drawCenteredInRect(text, x, y, w, h, 1, C_BG);
+}
+
+void drawPillLaunch() {
+  const int16_t y = tft.height() - 42;
+  // Launch feedback: slightly darker accent so press feels tactile.
+  tft.fillRoundRect(216, y, 88, 32, 9, RGB565(45, 160, 150));
+  drawCenteredInRect("OPEN", 216, y, 88, 32, 1, C_BG);
+}
+
 void drawButtonHints() {
   drawPill(16,  "< PREV", false);
   drawPill(116, "NEXT >", false);
@@ -613,6 +629,106 @@ void handleLine() {
   // baris lain diabaikan
 }
 
+void pumpSerial() {
+  while (Serial.available()) {
+    uint8_t b = Serial.read();
+    if (imgLeft > 0) { feedImg(b); continue; }
+    char c = (char)b;
+    if (c == '\r') continue;
+    if (c == '\n') {
+      line[lineLen] = 0;
+      if (lineLen > 0) handleLine();
+      lineLen = 0;
+    } else if (lineLen < sizeof(line) - 1) {
+      line[lineLen++] = c;
+    }
+  }
+}
+
+void animPumpDelay(unsigned long ms) {
+  unsigned long end = millis() + ms;
+  while ((long)(end - millis()) > 0) {
+    pumpSerial();
+  }
+}
+
+void drawDotsWithActive(int activePage, int total) {
+  if (total < 2 || total > 12) return;
+  const int16_t gap = 10;
+  int16_t width = total * gap - 4;
+  int16_t x = (tft.width() - width) / 2;
+  int16_t y = tft.height() - 56;
+  for (int i = 0; i < total; i++) {
+    int16_t cx = x + i * gap + 2;
+    if (i + 1 == activePage) {
+      tft.fillCircle(cx, y, 4, C_ACCENT);
+    } else {
+      tft.drawCircle(cx, y, 3, C_BORDER);
+    }
+  }
+}
+
+void animateNav(int dir) {
+  // dir: -1 = left, +1 = right
+  if (dir < 0) {
+    drawPillPressed(16, "< PREV");
+  } else {
+    drawPillPressed(116, "NEXT >");
+  }
+
+  // Smooth pill slide on dots.
+  if (lastTotal >= 2 && lastTotal <= 12 && lastPage >= 1) {
+    int target = lastPage + dir;
+    if (target < 1) target = lastTotal;
+    if (target > lastTotal) target = 1;
+
+    const int16_t gap = 10;
+    int16_t width = lastTotal * gap - 4;
+    int16_t baseX = (tft.width() - width) / 2;
+    int16_t y = tft.height() - 56;
+    int16_t fromX = baseX + (lastPage - 1) * gap + 2;
+    int16_t toX = baseX + (target - 1) * gap + 2;
+
+    // 3-frame slide of the active dot/pill.
+    for (uint8_t step = 1; step <= 3; step++) {
+      clearDotsArea();
+      for (int i = 0; i < lastTotal; i++) {
+        int16_t cx = baseX + i * gap + 2;
+        if (i + 1 == lastPage || i + 1 == target) continue;
+        tft.drawCircle(cx, y, 3, C_BORDER);
+      }
+      tft.drawCircle(fromX, y, 3, C_BORDER);
+      int16_t cx = fromX + ((toX - fromX) * (int16_t)step) / 3;
+      tft.fillRoundRect(cx - 5, y - 4, 10, 8, 4, C_ACCENT);
+      animPumpDelay(18);
+    }
+    clearDotsArea();
+    drawDotsWithActive(target, lastTotal);
+    drawnPage = target;
+    drawnTotal = lastTotal;
+  }
+
+  animPumpDelay(40);
+  drawButtonHints();
+}
+
+void animateEnter() {
+  drawPillLaunch();
+  // Local launch feedback (host TFT will follow with real status).
+  clearSubtitleArea();
+  drawCentered("Launching", 152, SUB_SIZE, C_WARN);
+  int16_t barW = 120;
+  int16_t barX = (tft.width() - barW) / 2;
+  int16_t barY = 168;
+  tft.drawRoundRect(barX, barY, barW, 4, 2, C_BORDER);
+  for (uint8_t step = 1; step <= 6; step++) {
+    int16_t fillW = (barW - 4) * step / 6;
+    if (fillW < 0) fillW = 0;
+    tft.fillRoundRect(barX + 2, barY + 1, fillW, 2, 1, C_ACCENT);
+    animPumpDelay(20);
+  }
+}
+
 void setup() {
   Serial.begin(250000);
   for (uint8_t i = 0; i < 3; i++) pinMode(BTN_PINS[i], INPUT_PULLUP);
@@ -640,26 +756,25 @@ void loop() {
       lastChange[i] = now;
       lastLevel[i] = level;
       if (level == LOW) {
-        Serial.print(F("BTN:"));
-        Serial.println(BTN_CODE[i]);
+        char code = BTN_CODE[i];
+        if (code == 'E') {
+          // Kirim dulu biar aksi launch mulai segera, lalu animasi lokal.
+          Serial.print(F("BTN:"));
+          Serial.println(code);
+          animateEnter();
+        } else {
+          // Animasi pill/dot dulu (pendek), lalu kirim ke PC.
+          if (code == 'L') animateNav(-1);
+          else if (code == 'R') animateNav(1);
+          Serial.print(F("BTN:"));
+          Serial.println(code);
+        }
       }
     }
   }
 
   // terima dari PC
-  while (Serial.available()) {
-    uint8_t b = Serial.read();
-    if (imgLeft > 0) { feedImg(b); continue; }
-    char c = (char)b;
-    if (c == '\r') continue;
-    if (c == '\n') {
-      line[lineLen] = 0;
-      if (lineLen > 0) handleLine();
-      lineLen = 0;
-    } else if (lineLen < sizeof(line) - 1) {
-      line[lineLen++] = c;
-    }
-  }
+  pumpSerial();
 
   // OLED kadang gagal init saat boot; coba lagi tanpa restart Nano.
   if (!oledOk && now - oledRetryAt >= 2000) {
