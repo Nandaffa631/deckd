@@ -168,6 +168,14 @@ unsigned long imgLast = 0;
 uint16_t pxBuf[32];
 uint8_t pxCount = 0;
 
+// State layar agar update TFT bersifat parsial (tanpa wipe penuh).
+bool frameDrawn = false;
+char drawnTitle[20] = "";
+char drawnSub[24] = "";
+int drawnPage = 0;
+int drawnTotal = 0;
+bool drawnSubWarn = false;
+
 int16_t textWidth(const char* text, uint8_t size) {
   return (int16_t)strlen(text) * 6 * size - size;
 }
@@ -252,12 +260,49 @@ void drawButtonHints() {
   drawPill(216, "OPEN",   true);
 }
 
-void drawIconPlaceholder() {
+void drawIconPanelPlaceholder() {
+  // Hanya area panel icon (88x88), bukan full screen.
+  int16_t cardX = (tft.width() - ICON_PANEL_SIZE) / 2;
+  tft.fillRoundRect(cardX, ICON_PANEL_Y, ICON_PANEL_SIZE,
+                    ICON_PANEL_SIZE, 14, 0x0000);
+  tft.drawRoundRect(cardX, ICON_PANEL_Y, ICON_PANEL_SIZE,
+                    ICON_PANEL_SIZE, 14, C_BORDER);
   int16_t cx = tft.width() / 2;
   int16_t cy = ICON_Y + ICON_SIZE / 2;
   for (int8_t i = -1; i <= 1; i++) {
     tft.fillCircle(cx + i * 16, cy, 3, C_BORDER);
   }
+}
+
+void drawStaticFrame() {
+  tft.fillScreen(C_BG);
+  tft.fillRect(0, 0, tft.width(), 3, C_ACCENT);
+
+  // Brand kecil di atas.
+  tft.setTextSize(1);
+  tft.setTextColor(C_MUTED);
+  tft.setCursor(12, 14);
+  tft.print(F("DECK"));
+  tft.fillCircle(tft.width() - 15, 18, 3, C_ACCENT);
+
+  drawIconPanelPlaceholder();
+  drawButtonHints();
+}
+
+void clearTitleArea() {
+  // Mencakup title size 3 (y 124, h 24) dan size 2 (y 128, h 16).
+  tft.fillRect(0, 122, tft.width(), 30, C_BG);
+}
+
+void clearSubtitleArea() {
+  // Subtitle size 2 di y 154 (h 16).
+  tft.fillRect(0, 152, tft.width(), 20, C_BG);
+}
+
+void clearDotsArea() {
+  // Dots di y = height-56, radius 3.
+  int16_t y = tft.height() - 56;
+  tft.fillRect(0, y - 6, tft.width(), 14, C_BG);
 }
 
 void setPage(const char* payload) {
@@ -276,41 +321,58 @@ void setPage(const char* payload) {
 void drawTft(const char* title, const char* sub) {
   rememberPage(sub);
 
-  tft.fillScreen(C_BG);
-  tft.fillRect(0, 0, tft.width(), 3, C_ACCENT);
+  bool warn = sub && sub[0] && (
+      strncmp(sub, "Launching", 9) == 0 ||
+      strncmp(sub, "OBS offline", 11) == 0 ||
+      strncmp(sub, "OBS error", 9) == 0 ||
+      strncmp(sub, "PAUSED", 6) == 0);
 
-  // Brand kecil di atas.
-  tft.setTextSize(1);
-  tft.setTextColor(C_MUTED);
-  tft.setCursor(12, 14);
-  tft.print(F("DECK"));
-  tft.fillCircle(tft.width() - 15, 18, 3, C_ACCENT);
-
-  // Kartu icon. Panel-nya hitam supaya PNG transparan menyatu.
-  int16_t cardX = (tft.width() - ICON_PANEL_SIZE) / 2;
-  tft.fillRoundRect(cardX, ICON_PANEL_Y, ICON_PANEL_SIZE,
-                    ICON_PANEL_SIZE, 14, 0x0000);
-  tft.drawRoundRect(cardX, ICON_PANEL_Y, ICON_PANEL_SIZE,
-                    ICON_PANEL_SIZE, 14, C_BORDER);
-  drawIconPlaceholder();
-
-  // Judul: otomatis turun ke size 2 kalau kepanjangan.
-  uint8_t titleSize = TITLE_SIZE;
-  if (textWidth(title, titleSize) > tft.width() - 24) titleSize = 2;
-  int16_t titleY = (titleSize == TITLE_SIZE) ? 124 : 128;
-  drawCentered(title, titleY, titleSize, C_TEXT);
-
-  // Subtitle / status.
-  if (sub && sub[0]) {
-    bool warn = strncmp(sub, "Launching", 9) == 0 ||
-                strncmp(sub, "OBS offline", 11) == 0 ||
-                strncmp(sub, "OBS error", 9) == 0 ||
-                strncmp(sub, "PAUSED", 6) == 0;
-    drawCentered(sub, 154, SUB_SIZE, warn ? C_WARN : C_ACCENT);
+  if (!frameDrawn) {
+    drawStaticFrame();
+    frameDrawn = true;
+    drawnTitle[0] = 0;
+    drawnSub[0] = 0;
+    drawnPage = 0;
+    drawnTotal = 0;
+    drawnSubWarn = false;
   }
 
-  drawPageDots();
-  drawButtonHints();
+  // Judul: hanya redraw kalau berubah.
+  if (strcmp(title, drawnTitle) != 0) {
+    clearTitleArea();
+    uint8_t titleSize = TITLE_SIZE;
+    if (textWidth(title, titleSize) > tft.width() - 24) titleSize = 2;
+    int16_t titleY = (titleSize == TITLE_SIZE) ? 124 : 128;
+    drawCentered(title, titleY, titleSize, C_TEXT);
+    strncpy(drawnTitle, title, sizeof(drawnTitle) - 1);
+    drawnTitle[sizeof(drawnTitle) - 1] = 0;
+  }
+
+  // Subtitle: hanya redraw kalau teks atau warna berubah.
+  const char* safeSub = (sub && sub[0]) ? sub : "";
+  bool subChanged = (strcmp(safeSub, drawnSub) != 0) || (warn != drawnSubWarn);
+  if (subChanged) {
+    clearSubtitleArea();
+    if (safeSub[0]) {
+      drawCentered(safeSub, 154, SUB_SIZE, warn ? C_WARN : C_ACCENT);
+    }
+    strncpy(drawnSub, safeSub, sizeof(drawnSub) - 1);
+    drawnSub[sizeof(drawnSub) - 1] = 0;
+    drawnSubWarn = warn;
+  }
+
+  // Page dots: hanya redraw kalau berubah.
+  if (lastPage != drawnPage || lastTotal != drawnTotal) {
+    clearDotsArea();
+    drawPageDots();
+    drawnPage = lastPage;
+    drawnTotal = lastTotal;
+  }
+
+  // Bersihkan panel icon ke placeholder (tanpa wipe full screen) supaya
+  // icon lama tidak nyangkut kalau halaman ini tidak punya icon. Jika IMG
+  // menyusul, startImg() akan menggambar langsung di atas panel ini.
+  drawIconPanelPlaceholder();
 }
 
 void oledCentered(const char* text, int16_t y, uint8_t size) {
@@ -511,6 +573,8 @@ void startImg(int n) {
   haveHi = false;
   pxCount = 0;
   if (imgDraw) {
+    // Bersihkan hanya panel icon lalu stream pixel langsung ke layar.
+    drawIconPanelPlaceholder();
     tft.startWrite();
     tft.setAddrWindow((tft.width() - n) / 2, ICON_Y, n, n);
   }

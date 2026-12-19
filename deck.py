@@ -308,16 +308,24 @@ def main():
     next_config = time.monotonic() + 1.0
     last_mtime = config_mtime()
     last_status = None
+    last_sent_tft = None
+    last_sent_page = None
+    last_sent_icon = None  # current icon identity on device, or "" for no icon
+    force_full = True
     io_lock = threading.Lock()
 
     def drop_serial(exc):
-        nonlocal ser, next_retry
+        nonlocal ser, next_retry, force_full, last_sent_tft, last_sent_page, last_sent_icon
         log(f"serial lost: {exc} (retrying)")
         try:
             ser.close()
         except Exception:
             pass
         ser = None
+        last_sent_tft = None
+        last_sent_page = None
+        last_sent_icon = None
+        force_full = True
         next_retry = time.monotonic() + RETRY_SECONDS
 
     def write_raw(data):
@@ -330,7 +338,7 @@ def main():
         else:
             write_raw((text + "\n").encode("ascii", "replace"))
 
-    def send_tft_locked():
+    def current_page():
         if apps:
             app = apps[index]
             title = clean(app["name"], TITLE_MAX)
@@ -341,12 +349,14 @@ def main():
             else:
                 sub = f"{index + 1}/{len(apps)}"
             page, total = index + 1, len(apps)
+            icon = str(app.get("icon") or "")
         else:
             title, sub = "No apps", "0/0"
             page, total = 0, 0
-        # PAGE is a separate line so older firmware simply ignores it.
-        send_line_locked(f"PAGE:{page}|{total}")
-        send_line_locked(f"TFT:{title}|{clean(sub, SUBTITLE_MAX)}")
+            icon = ""
+        page_line = f"PAGE:{page}|{total}"
+        tft_line = f"TFT:{title}|{clean(sub, SUBTITLE_MAX)}"
+        return page_line, tft_line, icon
 
     def press(key):
         nonlocal index, pending, subtitle, restore_at
@@ -389,15 +399,15 @@ def main():
             if raw:
                 handle_line(raw.decode("ascii", "ignore").strip())
 
-    def send_icon_locked(app):
-        if not app.get("icon"):
+    def send_icon_locked(icon):
+        if not icon:
             return False
-        data = icon_bytes(app["icon"])
+        data = icon_bytes(icon)
         if not data:
             return False
         if args.sim:
             print(f"IMG:64 ({len(data)} bytes)", flush=True)
-            return False
+            return True
         write_raw(b"IMG:64\n")
         ready = False
         deadline = time.monotonic() + ICON_TIMEOUT
@@ -412,18 +422,37 @@ def main():
             handle_line(line)
         if not ready:
             log("icon: RDY timeout, skipped")
-            return True
+            drain_input()
+            return False
         for start in range(0, len(data), ICON_CHUNK):
             write_raw(data[start:start + ICON_CHUNK])
         return True
 
     def render():
-        nonlocal pending
+        nonlocal pending, last_sent_tft, last_sent_page, last_sent_icon, force_full
         pending = False
         with io_lock:
-            send_tft_locked()
-            if apps and send_icon_locked(apps[index]):
-                drain_input()
+            page_line, tft_line, icon = current_page()
+            if force_full or page_line != last_sent_page:
+                send_line_locked(page_line)
+                last_sent_page = page_line
+            if force_full or tft_line != last_sent_tft:
+                send_line_locked(tft_line)
+                last_sent_tft = tft_line
+            icon_ok = True
+            if icon:
+                if force_full or icon != last_sent_icon:
+                    if send_icon_locked(icon):
+                        last_sent_icon = icon
+                        drain_input()
+                    else:
+                        # Leave last_sent_icon unchanged; keep force_full so the
+                        # next render (on any future trigger) retries the icon.
+                        icon_ok = False
+            else:
+                last_sent_icon = ""
+            if icon_ok:
+                force_full = False
 
     sim_queue = queue.Queue()
     sim_closed = False
@@ -457,6 +486,10 @@ def main():
                 continue
             time.sleep(BOOT_SECONDS)  # Nano resets when the port opens
             pending = True
+            force_full = True
+            last_sent_tft = None
+            last_sent_page = None
+            last_sent_icon = None
             next_status = 0.0
             last_status = None
 
@@ -469,11 +502,12 @@ def main():
                 loaded = load_config(CONFIG_PATH)
                 if loaded is not None:
                     new_port, new_baud, new_apps, new_obs = loaded
+                    port_changed = new_port != port or new_baud != baud
                     apps = new_apps
                     index = min(index, len(apps) - 1) if apps else 0
                     ICON_CACHE.clear()
                     obs_worker.configure(new_obs)
-                    if new_port != port or new_baud != baud:
+                    if port_changed:
                         port, baud = new_port, new_baud
                         log(f"config: using {port} at {baud} baud")
                         if ser is not None:
@@ -485,6 +519,11 @@ def main():
                         next_retry = 0.0
                         next_status = 0.0
                         last_status = None
+                    # Any config reload: force full resend (icons/bytes may have changed).
+                    force_full = True
+                    last_sent_tft = None
+                    last_sent_page = None
+                    last_sent_icon = None
                     pending = True
 
         now = time.monotonic()
