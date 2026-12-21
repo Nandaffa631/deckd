@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" width="900" height="640" font-family="Menlo, Consolas, monospace" font-size="12">
+  <title>Wiring stream deck: Arduino Nano, 3 tombol, OLED I2C, TFT SPI</title>
+  <rect width="900" height="640" fill="#ffffff"/>
+
+  <!-- GND rail kiri -->
+  <g stroke="#555" stroke-width="2" fill="none">
+    <path d="M40 120 V490 H330"/>
+  </g>
+
+  <!-- Arduino Nano -->
+  <rect x="330" y="60" width="140" height="470" rx="8" fill="#e8f0fa" stroke="#1d5fc4" stroke-width="2"/>
+  <text x="400" y="85" text-anchor="middle" font-size="14" font-weight="bold" fill="#1d5fc4">Arduino Nano</text>
+  <g fill="#1b2027">
+    <text x="340" y="124">D2</text><text x="340" y="188">D3</text><text x="340" y="252">D4</text>
+    <text x="340" y="334">A4</text><text x="340" y="374">A5</text>
+    <text x="340" y="444">5V</text><text x="340" y="494">GND</text>
+    <text x="460" y="124" text-anchor="end">D8</text><text x="460" y="188" text-anchor="end">D9</text>
+    <text x="460" y="252" text-anchor="end">D10</text><text x="460" y="316" text-anchor="end">D11</text>
+    <text x="460" y="380" text-anchor="end">D13</text>
+    <text x="460" y="444" text-anchor="end">5V</text><text x="460" y="494" text-anchor="end">GND</text>
+  </g>
+
+  <!-- Tombol: D2/D3/D4 -> switch -> GND rail -->
+  <g stroke="#2a7a3b" stroke-width="2" fill="none">
+    <path d="M330 120 H150"/><path d="M330 184 H150"/><path d="M330 248 H150"/>
+  </g>
+  <g stroke="#555" stroke-width="2" fill="none">
+    <path d="M80 120 H40"/><path d="M80 184 H40"/><path d="M80 248 H40"/>
+  </g>
+  <g fill="#fff" stroke="#1b2027" stroke-width="2">
+    <rect x="80" y="104" width="70" height="32" rx="4"/>
+    <rect x="80" y="168" width="70" height="32" rx="4"/>
+    <rect x="80" y="232" width="70" height="32" rx="4"/>
+  </g>
+  <g fill="#1b2027" text-anchor="middle">
+    <text x="115" y="124">SW Left</text><text x="115" y="188">SW Enter</text><text x="115" y="252">SW Right</text>
+  </g>
+  <text x="40" y="98" fill="#555">GND</text>
+  <text x="80" y="290" fill="#555" font-size="11">INPUT_PULLUP, tanpa resistor</text>
+
+  <!-- OLED I2C -->
+  <rect x="70" y="310" width="120" height="120" rx="6" fill="#fff" stroke="#1b2027" stroke-width="2"/>
+  <text x="78" y="330" font-weight="bold">OLED 0x3C</text>
+  <text x="78" y="352" fill="#555" font-size="11">SSD1306 128x64</text>
+  <g fill="#1b2027" font-size="11" text-anchor="end">
+    <text x="184" y="334">SDA</text><text x="184" y="374">SCL</text><text x="184" y="404">VCC</text><text x="184" y="419">GND</text>
+  </g>
+  <g stroke="#7a3fb0" stroke-width="2" fill="none">
+    <path d="M190 330 H330"/><path d="M190 370 H330"/>
+  </g>
+  <g stroke="#c4321d" stroke-width="2" fill="none"><path d="M190 400 H290 V440 H330"/></g>
+  <g stroke="#555" stroke-width="2" fill="none"><path d="M190 415 H270 V490"/></g>
+
+  <!-- TFT -->
+  <rect x="700" y="90" width="150" height="430" rx="6" fill="#fff" stroke="#1b2027" stroke-width="2"/>
+  <text x="775" y="78" text-anchor="middle" font-weight="bold">TFT ST7789 (SPI)</text>
+  <g fill="#1b2027">
+    <text x="710" y="124">RST</text><text x="710" y="188">DC</text><text x="710" y="252">CS</text>
+    <text x="710" y="316">SDA (MOSI)</text><text x="710" y="380">SCL (SCK)</text>
+    <text x="710" y="444">VCC</text><text x="710" y="494">GND</text>
+  </g>
+  <text x="775" y="512" text-anchor="middle" fill="#555" font-size="11">OUT, TF-CS: unused</text>
+
+  <!-- 5 pembagi tegangan: pin -> 1k -> node -> TFT, node -> 2k -> GND -->
+  <g stroke="#e07b00" stroke-width="2" fill="none">
+    <path d="M470 120 H530"/><path d="M580 120 H700"/>
+    <path d="M470 184 H530"/><path d="M580 184 H700"/>
+    <path d="M470 248 H530"/><path d="M580 248 H700"/>
+    <path d="M470 312 H530"/><path d="M580 312 H700"/>
+    <path d="M470 376 H530"/><path d="M580 376 H700"/>
+    <path d="M610 120 V134"/><path d="M610 184 V198"/><path d="M610 248 V262"/><path d="M610 312 V326"/><path d="M610 376 V390"/>
+    <path d="M610 158 V166"/><path d="M610 222 V230"/><path d="M610 286 V294"/><path d="M610 350 V358"/><path d="M610 414 V422"/>
+  </g>
+  <g fill="#fff" stroke="#1b2027" stroke-width="2">
+    <rect x="530" y="112" width="50" height="16" rx="2"/><rect x="530" y="176" width="50" height="16" rx="2"/>
+    <rect x="530" y="240" width="50" height="16" rx="2"/><rect x="530" y="304" width="50" height="16" rx="2"/>
+    <rect x="530" y="368" width="50" height="16" rx="2"/>
+    <rect x="602" y="134" width="16" height="24" rx="2"/><rect x="602" y="198" width="16" height="24" rx="2"/>
+    <rect x="602" y="262" width="16" height="24" rx="2"/><rect x="602" y="326" width="16" height="24" rx="2"/>
+    <rect x="602" y="390" width="16" height="24" rx="2"/>
+  </g>
+  <g fill="#e07b00">
+    <circle cx="610" cy="120" r="3"/><circle cx="610" cy="184" r="3"/><circle cx="610" cy="248" r="3"/>
+    <circle cx="610" cy="312" r="3"/><circle cx="610" cy="376" r="3"/>
+  </g>
+  <g fill="#1b2027" font-size="11" text-anchor="middle">
+    <text x="555" y="108">1k</text><text x="555" y="172">1k</text><text x="555" y="236">1k</text><text x="555" y="300">1k</text><text x="555" y="364">1k</text>
+  </g>
+  <g fill="#1b2027" font-size="11">
+    <text x="624" y="150">2k</text><text x="624" y="214">2k</text><text x="624" y="278">2k</text><text x="624" y="342">2k</text><text x="624" y="406">2k</text>
+  </g>
+  <!-- simbol GND di ujung 2k -->
+  <g stroke="#555" stroke-width="2" fill="none">
+    <path d="M602 166 H618"/><path d="M605 169 H615"/>
+    <path d="M602 230 H618"/><path d="M605 233 H615"/>
+    <path d="M602 294 H618"/><path d="M605 297 H615"/>
+    <path d="M602 358 H618"/><path d="M605 361 H615"/>
+    <path d="M602 422 H618"/><path d="M605 425 H615"/>
+  </g>
+
+  <!-- daya TFT -->
+  <g stroke="#c4321d" stroke-width="2" fill="none"><path d="M470 440 H700"/></g>
+  <g stroke="#555" stroke-width="2" fill="none"><path d="M470 490 H700"/></g>
+
+  <!-- catatan -->
+  <g fill="#1b2027" font-size="12">
+    <text x="40" y="560" font-weight="bold">Catatan</text>
+    <text x="40" y="580">Semua GND disatukan (rail kiri, GND Nano, pembagi 2k, OLED, TFT).</text>
+    <text x="40" y="598">2k = dua resistor 1k disusun seri. Pembagi 5V ke 3.3V cuma di jalur Nano ke TFT (D8, D9, D10, D11, D13).</text>
+    <text x="40" y="616">Daya: pakai pin 5V Nano, bukan Vin. VCC OLED dan TFT ikut modul masing-masing (cek tulisan di PCB).</text>
+  </g>
+</svg>
