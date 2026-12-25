@@ -4,23 +4,23 @@ title deckd - setup autostart
 echo.
 echo  DECKD - Windows setup
 echo  ---------------------
-echo  Memasang autostart (Startup) + shortcut Start Menu, lalu menjalankan deckd.
+echo  Adding autostart and the Start Menu shortcut, then starting deckd.
 echo.
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup-autostart.ps1"
 if errorlevel 1 (
   echo.
-  echo [X] Setup gagal. Coba jalankan lagi dari folder yang sama.
+  echo [X] Setup failed. Try again from the same folder.
   pause
   exit /b 1
 )
 
-echo  Menjalankan deckd sekarang...
+echo  Starting deckd now...
 start "" /min wscript.exe "%~dp0deckd-launcher.vbs"
 timeout /t 2 /nobreak >nul
 
 echo.
-echo  [OK] Selesai. Mulai sekarang deckd jalan otomatis saat login Windows.
-echo       Buka GUI lewat shortcut "deckd" di Start Menu.
+echo  [OK] Done. deckd now starts when you log in to Windows.
+echo       Open the GUI with the "deckd" shortcut in the Start Menu.
 echo.
 pause

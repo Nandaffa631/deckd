@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- A lowercase d: one key and the stem it travels on. -->
+  <defs>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc44d"/><stop offset="1" stop-color="#f7a21a"/></linearGradient>
+    <linearGradient id="k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33383e"/><stop offset="1" stop-color="#16191c"/></linearGradient>
+  </defs>
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="url(#t)"/>
+  <rect x="158" y="46" width="38" height="164" rx="19" fill="#1d2125"/>
+  <rect x="54" y="110" width="96" height="104" rx="33" fill="#c97f0c"/>
+  <rect x="54" y="102" width="96" height="102" rx="33" fill="url(#k)"/>
+  <circle cx="102" cy="153" r="18" fill="#ffb734"/>
+</svg>

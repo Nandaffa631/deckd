@@ -77,7 +77,8 @@ def test_config():
     import deck
     loaded = deck.load_config(deck.CONFIG_PATH)
     assert loaded, "load_config returned None"
-    port, baud, apps, obs = loaded
+    port, baud, apps, obs, oled = loaded
+    log(f"  oled mode={oled['mode']}")
     log(f"  port={port!r} baud={baud} apps={len(apps)} "
         f"obs={obs['host']}:{obs['port']} password_set={bool(obs['password'])}")
     assert baud == 250000, f"unexpected baud {baud}"
@@ -117,6 +118,22 @@ def test_sim():
     assert "PAGE:3|" in out and "TFT:Files|" in out, \
         "button input was not processed (expected final Files page)"
     return "sim mode printed PAGE/TFT/IMG/OBS, handled r/r/r/e/l, exited 0"
+
+
+def test_screen_assets():
+    """The helper the daemon starts to render icons and text."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as cache:
+        proc = subprocess.run(
+            [sys.executable, str(BASE_DIR / "deck_assets.py"), "build",
+             "--config", str(BASE_DIR / "config.yaml"), "--cache", cache],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        err = proc.stderr.decode("utf-8", "replace").strip()
+        assert proc.returncode == 0, err.splitlines()[-1:] or proc.returncode
+        pages = [n for n in os.listdir(cache) if n.endswith(".d4")]
+        assert pages, "no page assets built"
+        assert any(n.startswith("oled-font") for n in os.listdir(cache))
+    return f"{len(pages)} pages rendered"
 
 
 def test_qt_icons():
@@ -291,6 +308,9 @@ def test_autostart():
 def test_files_and_crlf():
     required = [
         "deck.py", "deck_gui.py", "obs_client.py", "config.yaml",
+        "deck_assets.py", "deck_proto.py", "deck_oled.py",
+        "icons/deckd.svg", "icons/glyphs/app.svg",
+        "python/Lib/site-packages/PyQt5/QtSvg.pyd",
         "python/python.exe", "python/pythonw.exe", "python/python312._pth",
         "python/python312.dll", "python/vcruntime140.dll",
         "python/vcruntime140_1.dll",
@@ -353,6 +373,7 @@ def main():
         ("bundled runtime imports", test_runtime),
         ("config + serial auto-detect", test_config),
         ("daemon --sim", test_sim),
+        ("screen assets", test_screen_assets),
         ("PyQt5 + icon helpers", test_qt_icons),
         ("Start Menu app discovery", test_installed_apps),
         ("daemon start/stop/restart + mutex", test_service),

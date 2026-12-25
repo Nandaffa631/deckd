@@ -128,16 +128,16 @@ def main():
         return np.array(im)
 
     tiles = [
-        label(raster.render([(ch, white), (lid, cream)], -38, 24), "depan kiri, assembled"),
-        label(raster.render([(ch, white), (lid, cream)], 148, 26), "belakang kanan, lubang USB"),
-        label(raster.render([(ch, white), (lid_exploded, cream)], -38, 22), "lid dilepas"),
-        label(raster.render([(half_t, white), (half_lid_t, cream)], 62, 24), "potongan tengah, isi dalam"),
+        label(raster.render([(ch, white), (lid, cream)], -38, 24), "front left, assembled"),
+        label(raster.render([(ch, white), (lid, cream)], 148, 26), "back right, USB opening"),
+        label(raster.render([(ch, white), (lid_exploded, cream)], -38, 22), "lid removed"),
+        label(raster.render([(half_t, white), (half_lid_t, cream)], 62, 24), "cut through the middle"),
     ]
     sheet = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])])
     Image.fromarray(sheet).save("deck_preview.png")
 
-    v1 = label(raster.render([(ch, white), (lid, cream)], 0, 0, size=(900, 800)), "tampak depan")
-    v2 = label(raster.render([(ch, white), (lid, cream)], 90, 0, size=(900, 800)), "tampak samping kanan")
+    v1 = label(raster.render([(ch, white), (lid, cream)], 0, 0, size=(900, 800)), "front view")
+    v2 = label(raster.render([(ch, white), (lid, cream)], 90, 0, size=(900, 800)), "right side view")
     Image.fromarray(np.hstack([v1, v2])).save("deck_views.png")
     print("rendered deck_preview.png, deck_views.png")
 

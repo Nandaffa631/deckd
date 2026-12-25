@@ -1,76 +1,91 @@
-DECKD - Windows kit
+deckd - Windows kit
 ===================
 
-Kit ini berisi deckd untuk Windows (daemon + GUI + Python runtime lengkap).
-Deckmon ada di foldernya sendiri: C:\deckmon.
+This folder runs deckd on Windows: the daemon, the GUI and a bundled Python
+runtime. The runtime is not part of the source repository; see the Windows
+section of the repository README for how to assemble the kit.
 
-CARA PASANG (sekali saja)
--------------------------
-1. Ekstrak seluruh isi ZIP ini ke  C:\deckd
-   (jangan dijalankan langsung dari dalam ZIP / folder Downloads).
-2. Klik dua kali  SETUP-AUTOSTART.bat
-   - memasang autostart di folder Startup Windows
-   - membuat shortcut "deckd" di Start Menu untuk membuka GUI
-   - langsung menjalankan daemon deckd di background
-3. Selesai. Setiap login Windows, daemon deckd otomatis jalan.
-   Untuk mengatur app/OBS/icon, buka Start Menu -> deckd.
+INSTALL
+-------
+1. Put the whole folder at  C:\deckd
+   If it came as a ZIP, extract it first. Do not run it from inside the ZIP.
+2. Double-click  SETUP-AUTOSTART.bat
+   - adds an entry to the Windows Startup folder
+   - adds a "deckd" shortcut to the Start Menu that opens the GUI
+   - starts the daemon in the background
+3. The daemon now starts at every login. To edit pages, OBS settings and
+   icons, open Start Menu -> deckd.
 
-TIDAK PERLU INSTALL PYTHON
---------------------------
-Python 3.12 (embeddable) + pyserial, PyYAML, Pillow, PyQt5 sudah dibundel
-di folder  python\  dan  python\Lib\site-packages.
+PYTHON
+------
+You do not need to install Python if the kit has its  python\  folder, with
+Python 3.12 (embeddable) and pyserial, PyYAML, Pillow and PyQt5 in
+python\Lib\site-packages.
 
-YANG ADA DI FOLDER INI
-----------------------
-  deck.py, deck_gui.py, obs_client.py   program deckd
-  config.yaml          konfigurasi (port auto, daftar app, OBS websocket)
-  icons\               ikon yang dikirim ke layar TFT
-  python\              runtime Python Windows + semua dependency
-  deckd-launcher.vbs   menjalankan daemon tanpa jendela console
-  deckd-gui.vbs        menjalankan GUI tanpa jendela console
-  SETUP-AUTOSTART.bat  pasang autostart + shortcut Start Menu
-  setup-autostart.ps1  dipanggil oleh SETUP-AUTOSTART.bat
-  REMOVE-AUTOSTART.bat lepas autostart + shortcut Start Menu
-  uninstall-autostart.ps1  dipanggil oleh REMOVE-AUTOSTART.bat
-  deckd.ico            ikon shortcut Windows
-  RUN-WINDOWS-TESTS.bat  test otomatis (runtime, GUI/Qt, daemon, autostart)
-  windows_smoke_test.py  script test yang dipanggil RUN-WINDOWS-TESTS.bat
-  HANDOFF-WINDOWS-TEST.md  panduan test manual untuk agen Windows
+FILES
+-----
+  deck.py, deck_gui.py, obs_client.py   the programs
+  deck_assets.py, deck_proto.py, deck_oled.py
+                           icon and text rendering, Nano protocol, OLED
+  config.yaml              port, pages and OBS settings
+  icons\                   icons
+  python\                  Python runtime and packages
+  deckd-launcher.vbs       starts the daemon without a console window
+  deckd-gui.vbs            starts the GUI without a console window
+  SETUP-AUTOSTART.bat      adds autostart and the Start Menu shortcut
+  setup-autostart.ps1      used by SETUP-AUTOSTART.bat
+  REMOVE-AUTOSTART.bat     removes autostart and the shortcut
+  uninstall-autostart.ps1  used by REMOVE-AUTOSTART.bat
+  deckd.ico                shortcut icon
+  RUN-WINDOWS-TESTS.bat    automated test
+  windows_smoke_test.py    used by RUN-WINDOWS-TESTS.bat
+  HANDOFF-WINDOWS-TEST.md  test guide
 
-CARA PAKAI / PERINTAH
----------------------
-- Buka pengaturan: Start Menu -> deckd, atau klik dua kali deckd-gui.vbs
-- Start / Stop / Restart daemon: tombol di bar bawah GUI deckd
-- "Start at login": checkbox di bar bawah GUI (Startup folder Windows)
-- Log daemon: C:\deckd\deckd.log
-- Cek proses: tasklist | findstr /I pythonw.exe
-- Serial port: config.yaml memakai  port: auto  (mendeteksi otomatis
-  Nano / CH340 / FTDI / CP210x). Kalau mau manual, isi mis.  port: COM3
-  lalu restart daemon lewat GUI.
-- OBS: klik chip OBS di header GUI, samakan host/port/password dengan
-  Tools -> WebSocket Server Settings di OBS Windows.
+USE
+---
+- Settings: Start Menu -> deckd, or double-click deckd-gui.vbs
+- Start, stop, restart: buttons in the bar at the bottom of the GUI
+- "Start at login": checkbox in the same bar
+- Daemon log: C:\deckd\deckd.log
+- Check the process:  tasklist | findstr /I pythonw.exe
+- Serial port: with  port: auto  in config.yaml the Nano is found by itself
+  (CH340, FTDI, CP210x, Arduino). To set it by hand use for example
+  port: COM3
+- OBS: click the OBS chip in the GUI and enter the host, port and password
+  from OBS, Tools -> WebSocket Server Settings.
 
-TEST DI WINDOWS
---------------
-Klik dua kali RUN-WINDOWS-TESTS.bat. Hasil lengkap ditulis ke
-C:\deckd\WINDOWS-TEST-REPORT.txt. Test ini sempat stop/start daemon dan
-toggle autostart sebentar, lalu mengembalikan state semula.
+OLED SCREEN
+-----------
+On the "OLED screen" tab of the GUI choose "OBS stats" or "Image or GIF" (GIF,
+PNG, JPG, WebP; you can drop a file onto the card), then save. On the deck,
+hold the Open button for 0.6 s to switch.
 
-CATATAN DRIVER SERIAL
----------------------
-Kalau Arduino Nano tidak terdeteksi di Windows (Device Manager ->
-Ports (COM & LPT) tidak ada port baru saat Nano dicabut/dipasang):
-install driver USB serial CH340 (Untuk clone Nano) atau FTDI (untuk
-Nano asli), lalu colok ulang Nano dan restart daemon dari GUI.
+FIRMWARE
+--------
+Upload firmware\deckd_nano from the repository to the Nano with the Arduino
+IDE. Older firmware still works with this daemon.
+
+TEST
+----
+Double-click RUN-WINDOWS-TESTS.bat. The result is written to
+C:\deckd\WINDOWS-TEST-REPORT.txt. The test stops and starts the daemon and
+changes autostart for a moment, then restores both. It expects one particular
+configuration; read HANDOFF-WINDOWS-TEST.md first.
+
+SERIAL DRIVER
+-------------
+If no new port appears under Device Manager -> Ports (COM & LPT) when you plug
+in the Nano, install the CH340 (common on clones) or FTDI USB serial driver,
+plug the Nano in again and restart the daemon.
 
 TROUBLESHOOTING
 ---------------
-- Daemon tidak jalan: buka C:\deckd\deckd.log, atau jalankan dari cmd:
+- The daemon does not run: read C:\deckd\deckd.log, or start it from cmd:
     C:\deckd\python\python.exe C:\deckd\deck.py
-- GUI tidak mau terbuka: jalankan dari cmd:
+- The GUI does not open: start it from cmd:
     C:\deckd\python\python.exe C:\deckd\deck_gui.py
-- Kalau Windows menampilkan "Windows protected your PC" saat menjalankan
-  file, klik "More info" -> "Run anyway". Bisa juga: klik kanan ZIP ->
-  Properties -> Unblock sebelum diekstrak.
-- Layar TFT/OLED tidak update: pastikan kabel USB Nano tersambung dan
-  tidak dipakai program lain (Arduino IDE Serial Monitor).
+- "Windows protected your PC": if you trust the files, click "More info", then
+  "Run anyway". You can also unblock the ZIP in its Properties before you
+  extract it.
+- The screens do not update: check the USB cable and close any other program
+  using the port, such as the Arduino IDE Serial Monitor.

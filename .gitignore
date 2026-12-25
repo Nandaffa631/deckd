@@ -2,6 +2,9 @@
 config.yaml
 deckd.pid
 deckd.log
+cache/
+*.so
+*.zip
 # python
 __pycache__/
 *.pyc

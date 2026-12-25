@@ -1,27 +1,28 @@
 # deckd configuration
-port: /dev/ttyUSB0
+port: /dev/ttyUSB0   # or auto
 baud: 250000
 obs:
   host: 127.0.0.1
   port: 4455
-  password: ""  # isi password WebSocket OBS Anda; jangan commit ke Git
+  password: ""  # OBS WebSocket password; keep config.yaml out of Git
+# small 128x64 OLED; hold the Open button on the deck to switch mode
+oled:
+  mode: obs        # obs = OBS stats | media = image or GIF
+  file: ""         # GIF, PNG, JPG or WebP
+  fit: cover       # cover | contain
+  dither: auto     # auto | bayer | floyd
+  invert: false
+  fps: 15
 apps:
-- name: OpenCode
-  command: /home/nandaffa/.local/bin/with-omniroute /home/nandaffa/.local/opt/opencode-desktop/OpenCode.AppImage
-  theme_icon: ai.opencode
-  icon: icons/opencode.png
-- name: LocalSend
-  command: /home/nandaffa/.local/opt/localsend_app/localsend_app
-  theme_icon: localsend_app
-  icon: icons/localsend.png
-- name: Ministry of Truth
-  command: /home/nandaffa/.local/bin/ministry-of-truth --bar
-  theme_icon: liquid-glass-eye-symbolic
-  icon: icons/ministry-of-truth.png
-- name: OpenWhispr
-  command: /home/nandaffa/.local/opt/OpenWhispr/open-whispr
-  theme_icon: open-whispr
-  icon: icons/openwhispr.png
+- name: Firefox
+  command: firefox
+  icon: icons/firefox.png
+- name: Files
+  command: xdg-open "$HOME"
+  icon: icons/files.png
+- name: Terminal
+  command: x-terminal-emulator
+  icon: icons/terminal.png
 - name: Calculator
   command: gnome-calculator
   theme_icon: org.gnome.Calculator

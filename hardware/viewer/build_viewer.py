@@ -1,8 +1,8 @@
-"""Bikin deck_viewer.html (STL ditanam base64) dari viewer_template.html.
+"""Build deck_viewer.html (STL files embedded as base64) from viewer_template.html.
 
-Jalankan dari mana saja: python3 hardware/viewer/build_viewer.py
-Model dibaca dari ../chassis/. Regenerate STL dulu lewat chassis/deck_model.py
-kalau ukuran diubah.
+Run from anywhere: python3 hardware/viewer/build_viewer.py
+The models are read from ../chassis/. If you change dimensions, regenerate the
+STL files with chassis/deck_model.py first.
 """
 import base64, pathlib
 

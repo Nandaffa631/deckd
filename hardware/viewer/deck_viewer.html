@@ -1,6 +1,4 @@
-<title>Casing stream deck</title>
-<meta name="claude:search" content="Interactive 3D viewer for a two-part 3D-printable stream deck enclosure (main chassis and front lid). Drag to rotate, zoom, pull the lid off with a slider, cut a section to see inside, and switch between front, side, top and isometric views. Retro desktop-computer look with a sloped back, three key cutouts and two screen windows.">
-<meta name="claude:viewport-fit-sides" content="cover">
+<title>Stream deck case</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* Layout: big 3D stage on the left, one narrow control column on the right; stacks on phones.
@@ -100,56 +98,56 @@ td:last-child { text-align: right; font-family: var(--font-mono); font-size: 0.8
 
 <div class="wrap">
   <header>
-    <h1>Casing stream deck</h1>
-    <div class="dims">70 × 88 × 84 mm · chassis + lid · PLA putih</div>
+    <h1>Stream deck case</h1>
+    <div class="dims">70 &times; 88 &times; 84 mm &middot; chassis + lid &middot; white PLA</div>
   </header>
 
   <div class="layout">
     <div class="stage-box">
       <div id="stage"></div>
-      <div id="msg">Memuat model 3D...</div>
-      <div class="hint">seret: putar · scroll: zoom · dua jari / klik kanan: geser</div>
+      <div id="msg">Loading 3D model...</div>
+      <div class="hint">drag: rotate &middot; scroll: zoom &middot; two fingers / right-click: pan</div>
     </div>
 
-    <aside class="panel" aria-label="Kontrol viewer">
+    <aside class="panel" aria-label="Viewer controls">
       <div class="group">
-        <div class="label">Sudut pandang</div>
+        <div class="label">View</div>
         <div class="seg" id="views">
           <button type="button" data-view="iso" aria-pressed="true">Iso</button>
-          <button type="button" data-view="front" aria-pressed="false">Depan</button>
+          <button type="button" data-view="front" aria-pressed="false">Front</button>
           <button type="button" data-view="usb" aria-pressed="false">USB</button>
-          <button type="button" data-view="top" aria-pressed="false">Atas</button>
+          <button type="button" data-view="top" aria-pressed="false">Top</button>
         </div>
       </div>
 
       <div class="group">
-        <div class="label">Bagian</div>
+        <div class="label">Parts</div>
         <label class="check"><input type="checkbox" id="showChassis" checked><span class="sw" style="background:var(--sw-chassis)"></span>Chassis</label>
-        <label class="check"><input type="checkbox" id="showLid" checked><span class="sw" style="background:var(--sw-lid)"></span>Lid (panel depan)</label>
-        <label class="check"><input type="checkbox" id="showEdges" checked>Garis tepi</label>
+        <label class="check"><input type="checkbox" id="showLid" checked><span class="sw" style="background:var(--sw-lid)"></span>Lid (front panel)</label>
+        <label class="check"><input type="checkbox" id="showEdges" checked>Edges</label>
       </div>
 
       <div class="group">
-        <div class="row"><label class="label" for="lift">Lepas lid</label><span class="val" id="liftVal">0 mm</span></div>
+        <div class="row"><label class="label" for="lift">Lift lid</label><span class="val" id="liftVal">0 mm</span></div>
         <input type="range" id="lift" min="0" max="45" step="1" value="0">
       </div>
 
       <div class="group">
-        <div class="row"><label class="label" for="cut">Potong dari kiri</label><span class="val" id="cutVal">mati</span></div>
+        <div class="row"><label class="label" for="cut">Cut from left</label><span class="val" id="cutVal">off</span></div>
         <input type="range" id="cut" min="0" max="70" step="1" value="0">
       </div>
 
       <div class="group">
-        <div class="label">Ukuran</div>
+        <div class="label">Dimensions (mm)</div>
         <table>
-          <tr><td>Jendela TFT</td><td>50 × 36</td></tr>
-          <tr><td>Jendela OLED</td><td>28 × 16</td></tr>
-          <tr><td>Lubang tombol MX</td><td>14,2 persegi</td></tr>
-          <tr><td>Jarak antar tombol</td><td>19,05</td></tr>
-          <tr><td>Lubang USB (kanan)</td><td>9 × 7</td></tr>
-          <tr><td>Dinding / plat lid</td><td>2,4 / 3,0</td></tr>
+          <tr><td>TFT window</td><td>50 × 36</td></tr>
+          <tr><td>OLED window</td><td>28 × 16</td></tr>
+          <tr><td>MX switch hole</td><td>14.2 square</td></tr>
+          <tr><td>Switch spacing</td><td>19.05</td></tr>
+          <tr><td>USB hole (right)</td><td>9 × 7</td></tr>
+          <tr><td>Wall / lid plate</td><td>2.4 / 3.0</td></tr>
         </table>
-        <p class="note">Warna lid cuma buat bedain bagian. Cetak tetap putih. Chassis dicetak posisi belakang di bawah, lid muka di bawah.</p>
+        <p class="note">The lid is coloured only to tell the parts apart. Print both in white. Print the chassis on its back and the lid face down.</p>
       </div>
     </aside>
   </div>
@@ -167,12 +165,12 @@ var STL_LID = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
   var msg = document.getElementById('msg');
   function fail(t) { msg.hidden = false; msg.textContent = t; }
 
-  if (!window.THREE || !THREE.OrbitControls) { fail('Library 3D gagal dimuat. Cek koneksi lalu muat ulang.'); return; }
+  if (!window.THREE || !THREE.OrbitControls) { fail('The 3D library did not load. Check the connection and reload.'); return; }
 
   var renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  } catch (e) { fail('WebGL nggak jalan di browser ini.'); return; }
+  } catch (e) { fail('WebGL does not work in this browser.'); return; }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.localClippingEnabled = true;
@@ -225,7 +223,7 @@ var STL_LID = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
   try {
     chassis = makePart(STL_CHASSIS, 0xefede8);
     lid = makePart(STL_LID, 0xd9e3ee);
-  } catch (e) { fail('File model rusak atau gagal dibaca.'); return; }
+  } catch (e) { fail('The model file is damaged or could not be read.'); return; }
   msg.hidden = true;
 
   var controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -302,7 +300,7 @@ var STL_LID = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
   cut.addEventListener('input', function () {
     var c = +cut.value;
     clip.constant = c === 0 ? 1000 : -c;
-    cutVal.textContent = c === 0 ? 'mati' : 'x = ' + c + ' mm';
+    cutVal.textContent = c === 0 ? 'off' : 'x = ' + c + ' mm';
     ask();
   });
 

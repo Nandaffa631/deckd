@@ -5,7 +5,6 @@ installing extra packages into the project virtualenv.
 """
 
 import base64
-import hashlib
 import json
 import os
 import queue
@@ -16,6 +15,16 @@ import time
 
 DEFAULT_SETTINGS = {"host": "127.0.0.1", "port": 4455, "password": ""}
 POLL_SECONDS = 1.0
+
+# The built-in hashes: hashlib would load OpenSSL, ~4 MB the daemon does not need.
+try:
+    from _sha1 import sha1
+    try:
+        from _sha2 import sha256          # Python 3.12+
+    except ImportError:
+        from _sha256 import sha256
+except ImportError:
+    from hashlib import sha1, sha256
 
 
 # action id -> (label, description, theme icon candidates, category)
@@ -342,7 +351,7 @@ class ObsClient:
             if ":" in line:
                 name, value = line.split(":", 1)
                 headers[name.strip().lower()] = value.strip()
-        expected = base64.b64encode(hashlib.sha1(
+        expected = base64.b64encode(sha1(
             (key + self._GUID).encode("ascii")).digest()).decode("ascii")
         if headers.get("sec-websocket-accept") != expected:
             raise ObsConnectionError("OBS sent an invalid WebSocket accept key")
@@ -364,9 +373,9 @@ class ObsClient:
                     "OBS requires a WebSocket password; set it in OBS settings")
             salt = str(authentication.get("salt") or "")
             challenge = str(authentication.get("challenge") or "")
-            secret = base64.b64encode(hashlib.sha256(
+            secret = base64.b64encode(sha256(
                 (self.password + salt).encode("utf-8")).digest()).decode("ascii")
-            response = base64.b64encode(hashlib.sha256(
+            response = base64.b64encode(sha256(
                 (secret + challenge).encode("utf-8")).digest()).decode("ascii")
             identify["authentication"] = response
         self._send_json({"op": 1, "d": identify})
@@ -455,7 +464,10 @@ class ObsClient:
 class ObsWorker:
     """Background OBS status poller and action runner."""
 
-    def __init__(self, settings=None, poll_seconds=POLL_SECONDS):
+    def __init__(self, settings=None, poll_seconds=POLL_SECONDS, on_change=None):
+        """on_change() is called from the worker when the status changes, so
+        nobody has to poll status()."""
+        self._on_change = on_change
         self._settings = normalize_settings(settings)
         self._generation = 0
         self._settings_lock = threading.Lock()
@@ -468,6 +480,9 @@ class ObsWorker:
             "streaming": False,
             "stream_seconds": 0,
             "virtual_cam": False,
+            "cpu": 0,
+            "fps": 0,
+            "dropped": 0,
             "error": "",
         }
         self._poll_seconds = max(0.25, float(poll_seconds))
@@ -497,6 +512,7 @@ class ObsWorker:
                 "error": "",
             })
         self._frozen_record = None
+        self._queue.put(None)          # wake the worker so it reconnects now
         return True
 
     def run(self, action):
@@ -511,13 +527,17 @@ class ObsWorker:
 
     def stop(self):
         self._stop.set()
+        self._queue.put(None)
         self._thread.join(timeout=2.0)
 
     # -- worker ---------------------------------------------------------------
 
     def _set_status(self, **changes):
         with self._status_lock:
+            changed = any(self._status.get(k) != v for k, v in changes.items())
             self._status.update(changes)
+        if changed and self._on_change is not None:
+            self._on_change()
 
     def _loop(self):
         backoff = 1.0
@@ -536,11 +556,15 @@ class ObsWorker:
                     with self._settings_lock:
                         if generation != self._generation:
                             break
+                    # Sleep until the next poll is due or an action arrives.
                     action = None
                     try:
-                        action = self._queue.get_nowait()
+                        action = self._queue.get(timeout=max(
+                            0.0, last_poll + self._poll_seconds - time.monotonic()))
                     except queue.Empty:
                         pass
+                    if self._stop.is_set():
+                        break
                     if action:
                         try:
                             self._execute(client, action)
@@ -551,7 +575,6 @@ class ObsWorker:
                     if now - last_poll >= self._poll_seconds:
                         self._poll(client)
                         last_poll = now
-                    self._stop.wait(0.05)
             except ObsAuthError as exc:
                 self._set_status(
                     connected=False, recording=False, paused=False,
@@ -579,8 +602,19 @@ class ObsWorker:
             record_seconds = self._frozen_record
         elif not paused:
             self._frozen_record = record_seconds
+        try:
+            stats = client.request("GetStats")
+        except ObsRequestError:
+            stats = {}
+        # While streaming, "dropped" means frames the network could not take;
+        # otherwise the frames the encoder had to skip.
+        dropped = (stream if stream.get("outputActive") else stats).get(
+            "outputSkippedFrames")
         self._set_status(
             connected=True,
+            cpu=int(round(float(stats.get("cpuUsage") or 0))),
+            fps=int(round(float(stats.get("activeFps") or 0))),
+            dropped=int(dropped or 0),
             recording=bool(record.get("outputActive")),
             paused=paused,
             record_seconds=max(0, record_seconds),

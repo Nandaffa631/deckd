@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" width="900" height="640" font-family="Menlo, Consolas, monospace" font-size="12">
-  <title>Wiring stream deck: Arduino Nano, 3 tombol, OLED I2C, TFT SPI</title>
+  <title>Stream deck wiring: Arduino Nano, 3 buttons, I2C OLED, SPI TFT</title>
   <rect width="900" height="640" fill="#ffffff"/>
 
-  <!-- GND rail kiri -->
+  <!-- left GND rail -->
   <g stroke="#555" stroke-width="2" fill="none">
     <path d="M40 120 V490 H330"/>
   </g>
@@ -20,7 +20,7 @@
     <text x="460" y="444" text-anchor="end">5V</text><text x="460" y="494" text-anchor="end">GND</text>
   </g>
 
-  <!-- Tombol: D2/D3/D4 -> switch -> GND rail -->
+  <!-- Buttons: D2/D3/D4 -> switch -> GND rail -->
   <g stroke="#2a7a3b" stroke-width="2" fill="none">
     <path d="M330 120 H150"/><path d="M330 184 H150"/><path d="M330 248 H150"/>
   </g>
@@ -33,10 +33,10 @@
     <rect x="80" y="232" width="70" height="32" rx="4"/>
   </g>
   <g fill="#1b2027" text-anchor="middle">
-    <text x="115" y="124">SW Left</text><text x="115" y="188">SW Enter</text><text x="115" y="252">SW Right</text>
+    <text x="115" y="124">SW Left</text><text x="115" y="188">SW Open</text><text x="115" y="252">SW Right</text>
   </g>
   <text x="40" y="98" fill="#555">GND</text>
-  <text x="80" y="290" fill="#555" font-size="11">INPUT_PULLUP, tanpa resistor</text>
+  <text x="80" y="290" fill="#555" font-size="11">Internal pull-ups, no resistor</text>
 
   <!-- OLED I2C -->
   <rect x="70" y="310" width="120" height="120" rx="6" fill="#fff" stroke="#1b2027" stroke-width="2"/>
@@ -61,7 +61,7 @@
   </g>
   <text x="775" y="512" text-anchor="middle" fill="#555" font-size="11">OUT, TF-CS: unused</text>
 
-  <!-- 5 pembagi tegangan: pin -> 1k -> node -> TFT, node -> 2k -> GND -->
+  <!-- 5 voltage dividers: pin -> 1k -> node -> TFT, node -> 2k -> GND -->
   <g stroke="#e07b00" stroke-width="2" fill="none">
     <path d="M470 120 H530"/><path d="M580 120 H700"/>
     <path d="M470 184 H530"/><path d="M580 184 H700"/>
@@ -89,7 +89,7 @@
   <g fill="#1b2027" font-size="11">
     <text x="624" y="150">2k</text><text x="624" y="214">2k</text><text x="624" y="278">2k</text><text x="624" y="342">2k</text><text x="624" y="406">2k</text>
   </g>
-  <!-- simbol GND di ujung 2k -->
+  <!-- GND symbol at the end of each 2k -->
   <g stroke="#555" stroke-width="2" fill="none">
     <path d="M602 166 H618"/><path d="M605 169 H615"/>
     <path d="M602 230 H618"/><path d="M605 233 H615"/>
@@ -98,15 +98,15 @@
     <path d="M602 422 H618"/><path d="M605 425 H615"/>
   </g>
 
-  <!-- daya TFT -->
+  <!-- TFT power -->
   <g stroke="#c4321d" stroke-width="2" fill="none"><path d="M470 440 H700"/></g>
   <g stroke="#555" stroke-width="2" fill="none"><path d="M470 490 H700"/></g>
 
-  <!-- catatan -->
+  <!-- notes -->
   <g fill="#1b2027" font-size="12">
-    <text x="40" y="560" font-weight="bold">Catatan</text>
-    <text x="40" y="580">Semua GND disatukan (rail kiri, GND Nano, pembagi 2k, OLED, TFT).</text>
-    <text x="40" y="598">2k = dua resistor 1k disusun seri. Pembagi 5V ke 3.3V cuma di jalur Nano ke TFT (D8, D9, D10, D11, D13).</text>
-    <text x="40" y="616">Daya: pakai pin 5V Nano, bukan Vin. VCC OLED dan TFT ikut modul masing-masing (cek tulisan di PCB).</text>
+    <text x="40" y="560" font-weight="bold">Notes</text>
+    <text x="40" y="580">All grounds are joined (left rail, Nano GND, the 2k resistors, OLED, TFT).</text>
+    <text x="40" y="598">2k = two 1k resistors in series. Only the Nano to TFT lines (D8, D9, D10, D11, D13) need the 5V to 3.3V divider.</text>
+    <text x="40" y="616">Power: use the Nano 5V pin, not Vin. Check each module PCB for the VCC voltage of the OLED and TFT.</text>
   </g>
 </svg>

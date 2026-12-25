@@ -26,7 +26,7 @@ Base URL: `http://127.0.0.1:8080`. No authentication.
 | action `lock` | `POST /api/action/lock` | Runs `cinnamon-screensaver-command -l`; `{"ok":true,"action":"lock"}` |
 | action `shot` | `POST /api/action/shot` | Runs `gnome-screenshot -a`; `{"ok":true,"action":"shot"}` |
 | action `term` | `POST /api/action/term` | Runs `gnome-terminal`; `{"ok":true,"action":"term"}` |
-| action `files` | `POST /api/action/files` | Runs `xdg-open /home/nandaffa`; `{"ok":true,"action":"files"}` |
+| action `files` | `POST /api/action/files` | Runs `xdg-open $HOME`; `{"ok":true,"action":"files"}` |
 | action `mute` | `POST /api/action/mute` | Runs `pactl set-sink-mute @DEFAULT_SINK@ toggle`; `{"ok":true,"action":"mute"}` |
 | action `desk` | `POST /api/action/desk` | Runs `wmctrl -k on`; `{"ok":true,"action":"desk"}` |
 | media | `POST /api/media/{action}` | `play-pause`, `play`, `pause`, `next`, `previous`, `stop` via playerctl |
@@ -62,7 +62,7 @@ Unknown action IDs return 404; a command that fails to start returns 500. The se
 
 ## Notes and gaps
 
-- deckmon has no "open screenshots folder" action: `files` opens `/home/nandaffa`, and `shot` saves wherever `gnome-screenshot -a` defaults.
+- deckmon has no "open screenshots folder" action: `files` opens `$HOME`, and `shot` saves wherever `gnome-screenshot -a` defaults.
 - Calendar is a UI card (disabled in `config.json`), not an action or endpoint.
 - All inspected deckmon files read cleanly; the project looks complete (`bin/deckmon` and `bin/deckmon.exe` exist).
 

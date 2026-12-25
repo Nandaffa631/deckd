@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 try:  # Pillow ships in the deckd venv; the UI still runs without it.
@@ -23,7 +24,7 @@ import yaml
 from PyQt5.QtCore import (
     QAbstractAnimation, QEasingCurve, QElapsedTimer, QEvent, QObject, QPoint,
     QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer,
-    QVariantAnimation,
+    QVariantAnimation, pyqtSignal,
 )
 from PyQt5.QtGui import (
     QColor, QConicalGradient, QFont, QFontDatabase, QFontMetrics, QIcon, QImage,
@@ -42,6 +43,8 @@ from PyQt5.QtWidgets import (
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
+import deck_assets
+import deck_oled
 import obs_client
 
 IS_WINDOWS = os.name == "nt"
@@ -53,6 +56,8 @@ PLACEHOLDER_PREFIX = "placeholder-"
 DESKTOP_DIRS = ["/usr/share/applications", os.path.expanduser("~/.local/share/applications")]
 SERVICE = "deckd.service"
 PID_PATH = os.path.join(BASE_DIR, "deckd.pid")
+CACHE_DIR = os.path.join(BASE_DIR, "cache")
+MEDIA_EXTENSIONS = (".gif", ".png", ".jpg", ".jpeg", ".webp")
 LOG_PATH = os.path.join(BASE_DIR, "deckd.log")
 UNIT_PATH = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
@@ -115,6 +120,12 @@ QLabel#Brand {
 QLabel#Subtitle {
     color: #7c8fa3;
     font-size: 12px;
+}
+QLabel#Banner {
+    background: #2a2114;
+    color: #f1d9a7;
+    border-bottom: 1px solid #4a3a20;
+    padding: 10px 20px;
 }
 QLabel#Chip {
     background: #18212b;
@@ -345,6 +356,25 @@ QPushButton:disabled {
     color: #5d7083;
     background: #151c24;
     border-color: #222d38;
+}
+QPushButton#Tab, QPushButton#Segment {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #7c8fa3;
+}
+QPushButton#Segment {
+    border-color: #263240;
+}
+QPushButton#Tab:hover, QPushButton#Segment:hover {
+    color: #e6edf3;
+}
+QPushButton#Tab:checked, QPushButton#Segment:checked {
+    background: #223040;
+    border-color: #3a4c60;
+    color: #f4f8fb;
+}
+QPushButton#Tab:focus, QPushButton#Segment:focus {
+    border-color: #4fd1c5;
 }
 QPushButton#Primary {
     background: #4fd1c5;
@@ -1072,6 +1102,25 @@ def refresh_icon(app):
     return is_placeholder(app)
 
 
+def page_icon(app):
+    """The icon the GUI shows: our glyph on a tile where the deck uses one."""
+    glyph = deck_assets.glyph_for(app)
+    if not glyph:
+        path = os.path.join(BASE_DIR, app.get("icon") or "")
+        return (QIcon(path) if app.get("icon") and os.path.exists(path)
+                else QIcon())
+    tile = QPixmap(176, 176)
+    tile.fill(Qt.transparent)
+    painter = QPainter(tile)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor("#1f2a36"))
+    painter.drawRoundedRect(tile.rect(), 36, 36)
+    QIcon(glyph).paint(painter, tile.rect().adjusted(26, 26, -26, -26))
+    painter.end()
+    return QIcon(tile)
+
+
 def refresh_all_icons(apps):
     return sum(1 for app in apps if refresh_icon(app))
 
@@ -1299,15 +1348,61 @@ def service_enabled():
     return result.stdout.strip() == "enabled"
 
 
+ORIGINAL = "_original"      # an entry's mapping as it was in the file
+
+
+class ConfigError(OSError):
+    """config.yaml is there but cannot be read: it must not be written over."""
+
+
+def _raw_config():
+    """The file as a mapping; {} only when there is no file yet."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as handle:
+            raw = yaml.safe_load(handle)
+    except FileNotFoundError:
+        return {}
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" on line {mark.line + 1}" if mark else ""
+        raise ConfigError(f"config.yaml has a YAML error{where}.") from exc
+    except (OSError, ValueError) as exc:
+        reason = getattr(exc, "strerror", None) or "not UTF-8 text"
+        raise ConfigError(f"config.yaml cannot be read ({reason}).") from exc
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or any(
+            raw.get(key) is not None and not isinstance(raw[key], kind)
+            for key, kind in (("apps", list), ("obs", dict), ("oled", dict))):
+        raise ConfigError("config.yaml is not laid out as deckd expects.")
+    return raw
+
+
+def config_problem():
+    """One sentence about why config.yaml cannot be used, or ""."""
+    try:
+        _raw_config()
+    except ConfigError as exc:
+        return str(exc)
+    return ""
+
+
+def _is_page(app):
+    """The daemon's filter: entries it shows, and so the ones the GUI lists."""
+    if not isinstance(app, dict) or not app.get("name"):
+        return False
+    action = str(app.get("action") or "")
+    if action:
+        return action in obs_client.ACTIONS
+    return bool(str(app.get("command") or ""))
+
+
 def read_config():
     port, baud, apps = DEFAULT_PORT, 250000, []
     obs = dict(obs_client.DEFAULT_SETTINGS)
     try:
-        with open(CONFIG_PATH, encoding="utf-8") as handle:
-            raw = yaml.safe_load(handle) or {}
-    except (OSError, yaml.YAMLError):
-        return port, baud, apps, obs
-    if not isinstance(raw, dict):
+        raw = _raw_config()
+    except ConfigError:
         return port, baud, apps, obs
     port = str(raw.get("port") or port)
     try:
@@ -1316,47 +1411,81 @@ def read_config():
         pass
     obs = obs_client.normalize_settings(raw.get("obs"))
     for app in raw.get("apps") or []:
-        if not isinstance(app, dict) or not app.get("name"):
-            continue
-        action = str(app.get("action") or "")
-        command = str(app.get("command") or "")
-        if action:
-            if action not in obs_client.ACTIONS:
-                continue
-        elif not command:
-            continue
-        apps.append({
+        if not _is_page(app):
+            continue               # left in the file, see write_config
+        entry = dict(app)          # keys the GUI does not edit survive a save
+        entry.update({
             "name": str(app["name"]),
-            "command": command,
-            "action": action,
+            "command": str(app.get("command") or ""),
+            "action": str(app.get("action") or ""),
             "icon": str(app.get("icon") or ""),
             "theme_icon": str(app.get("theme_icon") or ""),
         })
+        entry[ORIGINAL] = app
+        apps.append(entry)
     return port, baud, apps, obs
 
 
-def write_config(port, baud, apps, obs):
-    data = {
-        "port": port,
-        "baud": baud,
-        "obs": obs_client.normalize_settings(obs),
-        "apps": [],
-    }
-    for app in apps:
-        item = {"name": app["name"]}
-        if app.get("action"):
-            item["action"] = app["action"]
-        else:
-            item["command"] = app.get("command") or ""
-        if app.get("theme_icon"):
-            item["theme_icon"] = app["theme_icon"]
-        if app.get("icon"):
-            item["icon"] = app["icon"]
-        data["apps"].append(item)
-    with open(CONFIG_PATH, "w", encoding="utf-8") as handle:
+def _mapping(value):
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def read_oled():
+    try:
+        raw = _raw_config()
+    except ConfigError:
+        raw = {}
+    return deck_assets.oled_settings(raw.get("oled"))
+
+
+def _app_item(app):
+    """An entry as it goes to disk: the original mapping plus what was edited."""
+    original = app.get(ORIGINAL) or {}
+    item = {key: value for key, value in original.items() if key in app}
+    for key in ("name", "action", "command", "theme_icon", "icon"):
+        value = app.get(key) or ""
+        if value and (key not in original or str(original[key]) != value):
+            item[key] = value
+        elif not value and original.get(key) not in ("", None):
+            item.pop(key, None)        # cleared in the GUI
+    for key, value in app.items():
+        if key not in item and key not in original and key != ORIGINAL \
+                and value not in ("", None):
+            item[key] = value
+    return item
+
+
+def write_config(port, baud, apps, obs, oled=None):
+    """Update the keys the GUI owns and leave the rest of config.yaml alone.
+
+    Raises OSError and writes nothing if the file there cannot be read.
+    """
+    data = _raw_config()
+    # Entries the GUI does not list (an action from a newer version, a page
+    # still without a command) go back where they were.
+    unlisted = [(at, app) for at, app in enumerate(data.get("apps") or [])
+                if not _is_page(app)]
+    data["port"], data["baud"] = port, baud
+    data["obs"] = dict(_mapping(data.get("obs")),
+                       **obs_client.normalize_settings(obs))
+    if oled is not None:
+        data["oled"] = dict(_mapping(data.get("oled")), **oled)
+    data["apps"] = [_app_item(app) for app in apps]
+    for at, entry in unlisted:
+        data["apps"].insert(at, entry)
+    # The file holds the OBS password: private from the first byte, and replaced
+    # in one step so the daemon never reads half of it. A symlinked config stays
+    # a link; its target is replaced.
+    path = os.path.realpath(CONFIG_PATH)
+    temp = path + ".tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    with os.fdopen(os.open(temp, flags, 0o600), "w", encoding="utf-8") as handle:
+        if hasattr(os, "fchmod"):
+            os.fchmod(handle.fileno(), 0o600)
         handle.write("# deckd configuration\n")
         yaml.safe_dump(data, handle, sort_keys=False, allow_unicode=True,
                        default_flow_style=False, width=4096)
+    os.replace(temp, path)
 
 
 def choose_font():
@@ -3297,6 +3426,314 @@ class InstalledDialog(AnimatedDialog):
         return item.data(Qt.UserRole)
 
 
+class OledPreview(QWidget):
+    """The 128x64 panel, pixel for pixel, three times size."""
+
+    SCALE = 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(deck_oled.WIDTH * self.SCALE + 16,
+                          deck_oled.HEIGHT * self.SCALE + 16)
+        self.setAccessibleName("OLED preview")
+        self.frame = bytes(1024)
+        self.caption = ""
+
+    def show_frame(self, frame, caption=""):
+        if (frame, caption) != (self.frame, self.caption):
+            self.frame, self.caption = frame, caption
+            self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor("#263240"), 1))
+        painter.setBrush(QColor("#000000"))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 8, 8)
+        if self.caption:
+            painter.setPen(QColor("#7c8fa3"))
+            painter.drawText(self.rect().adjusted(16, 16, -16, -16),
+                             Qt.AlignCenter | Qt.TextWordWrap, self.caption)
+            return
+        # SSD1306 page order -> one byte per pixel
+        pixels = bytearray(deck_oled.WIDTH * deck_oled.HEIGHT)
+        for index, bits in enumerate(self.frame):
+            page, x = divmod(index, deck_oled.WIDTH)
+            for bit in range(8):
+                if bits >> bit & 1:
+                    pixels[(page * 8 + bit) * deck_oled.WIDTH + x] = 255
+        data = bytes(pixels)
+        image = QImage(data, deck_oled.WIDTH, deck_oled.HEIGHT, deck_oled.WIDTH,
+                       QImage.Format_Grayscale8)
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.drawImage(QRect(8, 8, deck_oled.WIDTH * self.SCALE,
+                                deck_oled.HEIGHT * self.SCALE), image)
+
+
+class OledCard(QWidget):
+    """What the small screen shows: OBS stats, or an image or GIF."""
+
+    changed = pyqtSignal()
+    converted = pyqtSignal(str, str)      # cache name, error text
+
+    def __init__(self, settings, obs_status, parent=None):
+        super().__init__(parent)
+        self.settings = dict(settings)
+        self.obs_status = obs_status
+        self.media = None
+        self.media_name = ""
+        self.converting = False
+        self.started = 0.0
+        self.error = ""
+        self.atlas = None
+        self.setAcceptDrops(True)
+        # One-shot, re-armed by each frame, and only while the card is visible.
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.tick)
+        self.converted.connect(self._converted)
+        self._build()
+        self._sync_controls()
+
+    def _build(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)     # the window can be 640 px tall
+
+        modes = QHBoxLayout()
+        modes.setSpacing(6)
+        self.mode_buttons = {}
+        for mode, text in (("obs", "OBS stats"), ("media", "Image or GIF")):
+            button = QPushButton(text)
+            button.setObjectName("Segment")
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.clicked.connect(lambda _=False, m=mode: self.set_value("mode", m))
+            modes.addWidget(button)
+            self.mode_buttons[mode] = button
+        modes.addStretch(1)
+        self.info = QLabel()
+        self.info.setObjectName("EmptyText")
+        modes.addWidget(self.info)
+        layout.addLayout(modes)
+
+        self.preview = OledPreview()
+        self.preview.setToolTip(
+            "Hold the middle button on the deck to switch screens")
+        layout.addWidget(self.preview, 0, Qt.AlignHCenter)
+
+        file_row = QHBoxLayout()
+        file_row.setSpacing(8)
+        self.file_label = ElidedLabel("")
+        file_row.addWidget(self.file_label, 1)
+        choose = QPushButton("Choose file\u2026")
+        choose.clicked.connect(self.choose_file)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.clicked.connect(lambda: self.set_value("file", ""))
+        file_row.addWidget(choose)
+        file_row.addWidget(self.clear_button)
+        layout.addLayout(file_row)
+
+        options = QHBoxLayout()
+        options.setSpacing(8)
+        self.combos = {}
+        for key, title, choices in (
+                ("fit", "Fit", (("cover", "Fill the screen"),
+                                ("contain", "Whole picture"))),
+                ("dither", "Dither", (("auto", "Automatic"), ("bayer", "Pattern"),
+                                      ("floyd", "Diffusion")))):
+            options.addWidget(QLabel(title))
+            combo = QComboBox()
+            for value, label in choices:
+                combo.addItem(label, value)
+            combo.setAccessibleName(title)
+            combo.activated.connect(
+                lambda _, k=key, c=combo: self.set_value(k, c.currentData()))
+            options.addWidget(combo)
+            self.combos[key] = combo
+            options.addSpacing(8)
+        self.invert_check = QCheckBox("Invert")
+        self.invert_check.clicked.connect(
+            lambda on: self.set_value("invert", bool(on)))
+        options.addWidget(self.invert_check)
+        options.addStretch(1)
+        layout.addLayout(options)
+        layout.addStretch(1)
+
+    # -- settings ----------------------------------------------------------
+    def load(self, settings):
+        """Take over settings read from disk (no change signal)."""
+        self.settings = dict(settings)
+        self.error = ""
+        self._sync_controls()
+        self.tick()
+
+    def set_value(self, key, value):
+        if self.settings.get(key) == value:
+            return
+        self.settings[key] = value
+        self.error = ""
+        self._sync_controls()
+        self.changed.emit()
+        self.tick()
+
+    def set_file(self, path):
+        base = os.path.abspath(BASE_DIR) + os.sep
+        path = os.path.abspath(path)
+        if path.startswith(base):
+            path = path[len(base):]
+        self.settings["mode"] = "media"
+        if self.settings.get("file") == path:
+            self._sync_controls()
+            return
+        self.set_value("file", path)
+
+    def choose_file(self):
+        start = os.path.dirname(deck_assets.resolve_path(
+            self.settings["file"], BASE_DIR)) if self.settings["file"] else ""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose an image or GIF", start or os.path.expanduser("~"),
+            "Images (*.gif *.png *.jpg *.jpeg *.webp)")
+        if path:
+            self.set_file(path)
+
+    @staticmethod
+    def _dropped_path(event):
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if path.lower().endswith(MEDIA_EXTENSIONS):
+                return path
+        return ""
+
+    def dragEnterEvent(self, event):
+        if self._dropped_path(event):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        path = self._dropped_path(event)
+        if path:
+            event.acceptProposedAction()
+            self.set_file(path)
+
+    def _sync_controls(self):
+        media = self.settings["mode"] == "media"
+        self.mode_buttons[self.settings["mode"]].setChecked(True)
+        for key, combo in self.combos.items():
+            combo.setCurrentIndex(combo.findData(self.settings[key]))
+            combo.setEnabled(media)
+        self.invert_check.setChecked(self.settings["invert"])
+        self.invert_check.setEnabled(media)
+        path = self.settings["file"]
+        self.file_label.setText(os.path.basename(path) if path
+                                else "No file chosen. You can also drop one here.")
+        self.file_label.setToolTip(path)
+        self.clear_button.setEnabled(bool(path))
+
+    # -- preview -----------------------------------------------------------
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.tick()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def tick(self):
+        self.timer.stop()
+        if not self.isVisible():
+            return
+        if Image is None:
+            self.preview.show_frame(bytes(1024), "The preview needs Pillow.")
+        elif self.settings["mode"] == "media":
+            self._tick_media()
+        else:
+            self._tick_obs()
+
+    def _tick_obs(self):
+        if self.atlas is None:
+            path = os.path.join(CACHE_DIR, deck_assets.FONT_FILE)
+            try:
+                if not os.path.isfile(path):
+                    os.makedirs(CACHE_DIR, exist_ok=True)
+                    deck_assets.build_atlas(path)
+            except Exception:
+                pass
+            self.atlas = deck_oled.Atlas.load(path)
+            if self.atlas is None:
+                self.preview.show_frame(bytes(1024), "Preview not available.")
+                return
+        status = self.obs_status()
+        live = status.get("connected") and (
+            (status.get("recording") and not status.get("paused"))
+            or status.get("streaming"))
+        blink = not live or int(time.monotonic() * 2) % 2 == 0
+        self.preview.show_frame(deck_oled.dashboard(self.atlas, status, blink))
+        self.info.setText("Live from OBS" if status.get("connected")
+                          else "Not connected")
+        self.timer.start(500 if live else 1000)
+
+    def _tick_media(self):
+        name = deck_assets.media_key(self.settings, BASE_DIR)
+        if not name:
+            missing = "File not found" if self.settings["file"] else "No file chosen"
+            self.preview.show_frame(bytes(1024), missing)
+            self.info.setText("GIF, PNG, JPG or WebP")
+            return
+        if name != self.media_name:
+            self._load(name)
+            if name != self.media_name:
+                return
+        index, wait = self.media.at(time.monotonic() - self.started)
+        self.preview.show_frame(self.media.frame(index))
+        if self.media.count > 1:
+            self.info.setText(f"{self.media.count} frames, "
+                              f"{self.media.length:.1f} s loop")
+            self.timer.start(max(1, int(wait * 1000) + 1))
+        else:
+            self.info.setText("Still image")
+
+    def _load(self, name):
+        """Open the converted file, or convert it off the UI thread."""
+        path = os.path.join(CACHE_DIR, name)
+        try:
+            media = deck_oled.Media(path)
+        except (OSError, ValueError):
+            if self.error:
+                self.preview.show_frame(bytes(1024), self.error)
+                self.info.setText("")
+            elif not self.converting:
+                self.converting = True
+                self.preview.show_frame(bytes(1024), "Converting\u2026")
+                source = deck_assets.resolve_path(self.settings["file"], BASE_DIR)
+                threading.Thread(target=self._convert, daemon=True,
+                                 args=(name, source, path, dict(self.settings))).start()
+            return
+        if self.media:
+            self.media.close()
+        self.media, self.media_name = media, name
+        self.started = time.monotonic()
+
+    def _convert(self, name, source, path, settings):
+        error = ""
+        try:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            deck_assets.convert_media(source, path, settings)
+        except Exception as exc:      # Pillow's text is a path and a class name
+            print(f"deckd: preview {source}: {exc}", file=sys.stderr)
+            error = "This file is not an image deckd can read."
+        try:
+            self.converted.emit(name, error)
+        except RuntimeError:          # the window closed meanwhile
+            pass
+
+    def _converted(self, name, error):
+        self.converting = False
+        # An error for settings that are no longer selected does not matter.
+        if error and name == deck_assets.media_key(self.settings, BASE_DIR):
+            self.error = error
+        self.tick()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -3304,7 +3741,9 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 640)
         self.resize(1120, 720)
         self.setWindowIcon(QIcon(os.path.join(ICONS_DIR, "deckd.png")))
+        self.config_error = config_problem()
         self.port, self.baud, self.apps, self.obs = read_config()
+        self.oled = read_oled()
         self.obs_worker = obs_client.ObsWorker(self.obs)
         self.dirty = False
         self._entrance_played = False
@@ -3322,6 +3761,7 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.update_dirty_ui()
         self.update_obs_state()
+        self._show_config_state()
         self.set_status(
             f"{len(self.apps)} apps · {self.port} @ {self.baud} baud")
 
@@ -3334,7 +3774,13 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
         root.addWidget(self._build_header())
 
-        body = QWidget()
+        self.banner = QLabel()
+        self.banner.setObjectName("Banner")
+        self.banner.setWordWrap(True)
+        self.banner.hide()
+        root.addWidget(self.banner)
+
+        body = self.body = QWidget()
         body_layout = QHBoxLayout(body)
         body_layout.setContentsMargins(18, 18, 18, 12)
         body_layout.setSpacing(16)
@@ -3382,7 +3828,7 @@ class MainWindow(QMainWindow):
         self.port_chip.setToolTip(f"Config: {CONFIG_PATH}")
         layout.addWidget(self.port_chip)
 
-        refresh = QPushButton("Refresh icons")
+        refresh = self.refresh_button = QPushButton("Refresh icons")
         refresh.setToolTip("Re-resolve every icon from the current theme (Ctrl+R)")
         refresh.clicked.connect(self.refresh_icons)
         install_press_feedback(refresh)
@@ -3436,6 +3882,7 @@ class MainWindow(QMainWindow):
         self.list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.list.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.list.currentRowChanged.connect(self.update_details)
+        self.list.itemClicked.connect(lambda _: self.show_section(0))
         layout.addWidget(self.list, 1)
 
         actions = QHBoxLayout()
@@ -3472,8 +3919,38 @@ class MainWindow(QMainWindow):
         self.details_page = self._build_details_page()
         self.stack.addWidget(self.empty_page)
         self.stack.addWidget(self.details_page)
-        layout.addWidget(self.stack)
+
+        self.oled_card = OledCard(self.oled, lambda: self.obs_worker.status())
+        self.oled_card.changed.connect(self._oled_changed)
+
+        switch = QHBoxLayout()
+        switch.setSpacing(6)
+        self.sections = QStackedWidget()
+        self.section_buttons = []
+        for index, (text, widget) in enumerate(
+                (("Page", self.stack), ("OLED screen", self.oled_card))):
+            button = QPushButton(text)
+            button.setObjectName("Tab")
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setChecked(index == 0)
+            button.clicked.connect(lambda _=False, i=index: self.show_section(i))
+            switch.addWidget(button)
+            self.section_buttons.append(button)
+            self.sections.addWidget(widget)
+        switch.addStretch(1)
+        layout.addLayout(switch)
+        layout.addSpacing(14)
+        layout.addWidget(self.sections, 1)
         return panel
+
+    def show_section(self, index):
+        self.section_buttons[index].setChecked(True)
+        self.sections.setCurrentIndex(index)
+
+    def _oled_changed(self):
+        self.oled = dict(self.oled_card.settings)
+        self.mark_dirty()
 
     def _build_empty_page(self):
         page = QWidget()
@@ -3722,13 +4199,51 @@ class MainWindow(QMainWindow):
         self.update_service_state()
 
     def _build_shortcuts(self):
-        QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save)
-        QShortcut(QKeySequence("Ctrl+N"), self, activated=self.add_custom)
-        QShortcut(QKeySequence("Ctrl+I"), self,
-                  activated=self.add_from_installed)
-        QShortcut(QKeySequence("Ctrl+R"), self, activated=self.refresh_icons)
+        self.shortcuts = [
+            QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save),
+            QShortcut(QKeySequence("Ctrl+N"), self, activated=self.add_custom),
+            QShortcut(QKeySequence("Ctrl+I"), self,
+                      activated=self.add_from_installed),
+            QShortcut(QKeySequence("Ctrl+R"), self,
+                      activated=self.refresh_icons)]
+
+    def _show_config_state(self):
+        """Nothing can be edited while config.yaml cannot be read."""
+        broken = bool(self.config_error)
+        if broken:
+            self.banner.setText(
+                f"{self.config_error} Nothing is changed or saved until it is "
+                "fixed; this window then reloads it.")
+        self.banner.setVisible(broken)
+        self.body.setEnabled(not broken)
+        self.refresh_button.setEnabled(not broken)
+        self.obs_chip.setEnabled(not broken)
+        for shortcut in self.shortcuts:
+            shortcut.setEnabled(not broken)
+        self.update_dirty_ui()
+
+    def reload_if_fixed(self):
+        """Polled with the OBS state, only while the file is broken."""
+        problem = config_problem()
+        if problem:
+            if problem != self.config_error:
+                self.config_error = problem
+                self._show_config_state()
+            return
+        self.config_error = ""
+        self.port, self.baud, self.apps, self.obs = read_config()
+        self.oled = read_oled()
+        self.obs_worker.configure(self.obs)
+        self.oled_card.load(self.oled)
+        self.port_chip.setText(f"{self.port} · {self.baud} baud")
+        self.dirty = False
+        self.refresh()
+        self._show_config_state()
+        self.set_status(f"Reloaded config.yaml · {len(self.apps)} apps")
 
     def update_obs_state(self):
+        if self.config_error:
+            self.reload_if_fixed()
         status = self.obs_worker.status()
         mode = obs_mode(status)
         text = obs_chip_text(status)
@@ -3909,7 +4424,7 @@ class MainWindow(QMainWindow):
     def update_dirty_ui(self):
         if not hasattr(self, "save_button"):
             return
-        self.save_button.setEnabled(self.dirty)
+        self.save_button.setEnabled(self.dirty and not self.config_error)
         suffix = " · unsaved" if self.dirty else ""
         self.setWindowTitle(f"deckd - app manager{suffix}")
 
@@ -4006,9 +4521,7 @@ class MainWindow(QMainWindow):
         self.list.blockSignals(True)
         self.list.clear()
         for app in self.apps:
-            icon_path = os.path.join(BASE_DIR, app.get("icon", ""))
-            icon = QIcon(icon_path) if app.get("icon") and os.path.exists(
-                icon_path) else QIcon()
+            icon = page_icon(app)
             action = str(app.get("action") or "")
             item = QListWidgetItem()
             item.setData(Qt.DisplayRole, app["name"])
@@ -4018,7 +4531,8 @@ class MainWindow(QMainWindow):
             else:
                 subtitle = app["command"]
             item.setData(Qt.UserRole + 1, subtitle)
-            if is_placeholder(app):
+            stand_in = is_placeholder(app) and not deck_assets.glyph_for(app)
+            if stand_in:
                 badge = "placeholder"
             elif action:
                 badge = "obs"
@@ -4027,7 +4541,7 @@ class MainWindow(QMainWindow):
             item.setData(Qt.UserRole + 2, badge)
             item.setData(Qt.UserRole + 3, action)
             item.setSizeHint(QSize(0, AppDelegate.ROW_HEIGHT))
-            if is_placeholder(app):
+            if stand_in:
                 item.setToolTip(
                     "No theme icon found; this entry uses a generated placeholder.")
             elif action:
@@ -4196,13 +4710,15 @@ class MainWindow(QMainWindow):
         self.preview.setProperty("placeholder",
                                  "true" if placeholder else "false")
         repolish(self.preview)
-        icon_path = os.path.join(BASE_DIR, app.get("icon", ""))
-        if app.get("icon") and os.path.exists(icon_path):
-            self.preview.setPixmap(QIcon(icon_path).pixmap(96, 96))
-        else:
+        icon = page_icon(app)
+        if icon.isNull():
             self.preview.clear()
+        else:
+            self.preview.setPixmap(icon.pixmap(96, 96))
 
-        self.theme_value.setText(app.get("theme_icon") or "generated placeholder")
+        self.theme_value.setText(
+            "deckd glyph" if deck_assets.glyph_for(app)
+            else app.get("theme_icon") or "generated placeholder")
         self.icon_value.setText(app.get("icon") or "not set")
         if changed:
             self._animate_detail_page(self.details_page)
@@ -4264,9 +4780,10 @@ class MainWindow(QMainWindow):
         theme_icon = app.get("theme_icon", "")
         if command != app.get("command") or action != app.get("action"):
             theme_icon = ""
-        new = {"name": name, "command": command, "action": action,
-               "icon": app.get("icon", ""), "theme_icon": theme_icon}
+        new = dict(app, name=name, command=command, action=action,
+                   icon=app.get("icon", ""), theme_icon=theme_icon)
         if icon_file:
+            new.pop("icon_file", None)   # it would win over the new choice
             rel_path = save_icon(QIcon(icon_file), name)
             if rel_path:
                 new["icon"] = rel_path
@@ -4281,7 +4798,7 @@ class MainWindow(QMainWindow):
     def refresh_icons(self):
         placeholders = refresh_all_icons(self.apps)
         try:
-            write_config(self.port, self.baud, self.apps, self.obs)
+            write_config(self.port, self.baud, self.apps, self.obs, self.oled)
         except OSError as exc:
             QMessageBox.warning(self, "Refresh icons",
                                 f"Could not save config.yaml:\n{exc}")
@@ -4314,7 +4831,7 @@ class MainWindow(QMainWindow):
 
     def save(self):
         try:
-            write_config(self.port, self.baud, self.apps, self.obs)
+            write_config(self.port, self.baud, self.apps, self.obs, self.oled)
         except OSError as exc:
             QMessageBox.warning(self, "Save",
                                 f"Could not save config.yaml:\n{exc}")
